@@ -28,6 +28,7 @@ export const COACH_DISABLED = /^(1|true|yes|on)$/i.test(process.env.COACH_DISABL
 // describe how an encrypted instance credential reaches that isolated runtime. Adding one is
 // an adapter file plus a row here — nothing else in the codebase branches on provider identity.
 export const PROVIDERS = {
+  deepseek: { label: 'DeepSeek (V4.1 Flash)', runtime: 'DeepSeek API', defaultModel: 'deepseek-flash', apiKeyEnv: 'DEEPSEEK_API_KEY', oauthEnv: null },
   claude: { label: 'Claude Code', runtime: 'Claude Agent SDK', setupToken: true, apiKeyEnv: 'ANTHROPIC_API_KEY', oauthEnv: 'CLAUDE_CODE_OAUTH_TOKEN' },
   codex: { label: 'OpenAI Codex CLI', runtime: 'OpenAI Codex CLI', deviceLogin: true, apiKeyEnv: null, oauthEnv: null },
   // Test-only: drives the in-repo fixture CLI. Selectable so an instance can be exercised

@@ -66,7 +66,7 @@ test('retired Gemini and Custom command configurations reset to unconfigured Cla
   });
   cfg.reset();
   const current = cfg.load();
-  assert.deepEqual(Object.keys(cfg.PROVIDERS).sort(), ['claude', 'codex', 'fixture']);
+  assert.deepEqual(Object.keys(cfg.PROVIDERS).sort(), ['claude', 'codex', 'deepseek', 'fixture']);
   assert.equal(current.provider, 'claude');
   assert.equal(current.auth, null);
   assert.equal(Object.hasOwn(current, 'customCommand'), false);
@@ -102,6 +102,59 @@ test('legacy Claude credentials are disabled until replaced with a setup token',
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
   assert.throws(() => auth.setApiKey('sk-ant-key'), /setup token/);
+});
+
+test('DeepSeek API key is encrypted at rest and passed only as DEEPSEEK_API_KEY', async () => {
+  const http = await import('node:http');
+  const { adapterFor } = await import('../coach/adapters/index.js');
+
+  cfg.save({ enabled: true, provider: 'deepseek', model: null, auth: null });
+  assert.equal(cfg.isConnected(), false);
+  auth.setApiKey('sk-deepseek-test-123');
+  assert.equal(cfg.isConnected(), true);
+  assert.equal(auth.authStatus().state, 'connected');
+  assert.equal(auth.authStatus().type, 'apikey');
+
+  const onDisk = fs.readFileSync(`${DIR}/coach.json`, 'utf8');
+  assert.ok(!onDisk.includes('sk-deepseek-test-123'), 'DeepSeek key must never be stored in plaintext');
+
+  const env = cfg.jobEnv('/tmp/jobdir');
+  assert.equal(env.DEEPSEEK_API_KEY, 'sk-deepseek-test-123');
+  assert.deepEqual(Object.keys(env).sort(), ['DEEPSEEK_API_KEY', 'HOME', 'PATH', 'TMPDIR']);
+
+  let seenAuth = null;
+  let seenBody = null;
+  const srv = http.createServer((req, res) => {
+    seenAuth = req.headers.authorization;
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      seenBody = JSON.parse(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: '{"coach_contract":1,"ok":true}' } }] }));
+    });
+  });
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  const prevBase = process.env.DEEPSEEK_BASE_URL;
+  process.env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${port}`;
+  try {
+    const adapter = adapterFor('deepseek');
+    const chk = await adapter.check(cfg.load());
+    assert.equal(chk.ok, true);
+    assert.match(chk.version, /deepseek-flash/);
+
+    const r = await adapter.invoke({ prompt: 'Return JSON', env, model: null, timeoutMs: 5000 });
+    assert.equal(r.code, 0);
+    assert.equal(r.text, '{"coach_contract":1,"ok":true}');
+    assert.equal(seenAuth, 'Bearer sk-deepseek-test-123');
+    assert.equal(seenBody.model, 'deepseek-flash');
+    assert.deepEqual(seenBody.response_format, { type: 'json_object' });
+  } finally {
+    if (prevBase === undefined) delete process.env.DEEPSEEK_BASE_URL;
+    else process.env.DEEPSEEK_BASE_URL = prevBase;
+    srv.close();
+  }
 });
 
 test('the instance job log records outcomes, never contents', () => {

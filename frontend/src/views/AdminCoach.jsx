@@ -133,7 +133,7 @@ export default function AdminCoach() {
       <div className="dim small" style={{ marginBottom: 10 }}>0 = no limit. Every job is one session on your provider account.</div>
 
       <h4 className="sec">Model</h4>
-      <TextField defaultValue={d.model || ''} placeholder="(the provider default)"
+      <TextField defaultValue={d.model || ''} placeholder={meta.defaultModel || '(the provider default)'}
         onBlur={e => e.target.value !== (d.model || '') && patch({ model: e.target.value })} />
 
       {d.lastError && <>
