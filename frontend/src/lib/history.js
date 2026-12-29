@@ -1,6 +1,6 @@
 // Pure helpers over the state object S (ported 1:1 from the vanilla app).
 import { todayISO, isoOf, weekKey, fmtNum } from './format.js'
-import { isCardio } from './exercises.js'
+import { isCardio, isDefaultTimed, EXIDX } from './exercises.js'
 
 // How an exercise is logged (issue #16). This used to be derived from the body part alone,
 // which meant a plank or a farmer's carry could only be timed by filing it under cardio.
@@ -66,19 +66,30 @@ const effortTail = s => {
   return k ? ` (${EFFORT[k].hd} ${fmtNum(s[k])})` : ''
 }
 
+// Hold quality for isometric sets — optional tag so clean holds are distinguished from shaky/broken ones.
+export const HOLD_QUALITY = [
+  { value: 'clean', label: 'Clean' },
+  { value: 'shaky', label: 'Shaky' },
+  { value: 'broken', label: 'Form break' }
+]
+const qualityTail = s => (s && s.q ? ` [${s.q === 'broken' ? 'form break' : s.q}]` : '')
+
 // One-line summary of a logged set. `cfg` carries the mode when the caller has it (a routine
 // entry or a workout entry); passing an id alone keeps the old body-part behaviour.
 export function setLabel(id, s, cfg) {
   const mode = modeOf(cfg || { id })
   if (mode === 'cardio') return `${s.min || 0} min @ ${fmtNum(s.speed || 0)} km/h`
-  if (mode === 'time') return fmtSec(s.sec) + (s.w > 0 ? ` · ${fmtNum(s.w)}` : '')
+  if (mode === 'time') return fmtSec(s.sec) + (s.w > 0 ? ` · ${fmtNum(s.w)}` : '') + effortTail(s) + qualityTail(s)
   return `${fmtNum(s.w || 0)}×${s.r || 0}` + effortTail(s)
 }
 // Default config for a freshly added exercise.
 export function defaultConfig(id, mode) {
-  const m = mode || modeOf({ id })
+  const m = mode || (isCardio(id) ? 'cardio' : isDefaultTimed(id) ? 'time' : 'reps')
   if (m === 'cardio') return { sets: 1, min: 20, speed: 8 }
-  if (m === 'time') return { sets: 3, sec: 45, weight: 0, mode: 'time' }
+  if (m === 'time') {
+    const sec = EXIDX[id]?.defaultSec || 45
+    return { sets: 3, sec, weight: 0, mode: 'time' }
+  }
   return { sets: 3, reps: 10, weight: 0, mode: 'reps' }
 }
 // One-line summary of a planned exercise ("3 × 10 · 60 kg"), shared by the routine editor
@@ -87,9 +98,10 @@ export function exLine(cfg, unit) {
   const mode = modeOf(cfg)
   const n = cfg.sets || 1
   const load = cfg.weight ? ' · ' + fmtNum(cfg.weight) + ' ' + unit : ''
+  const skill = cfg.skill ? ' · Skill' : ''
   if (mode === 'cardio') return `${n} × ${cfg.min || 20} min @ ${fmtNum(cfg.speed || 8)} km/h`
-  if (mode === 'time') return `${n} × ${fmtSec(cfg.sec || 45)}${load}`
-  return `${n} × ${cfg.reps}${load}`
+  if (mode === 'time') return `${n} × ${fmtSec(cfg.sec || 45)}${load}${skill}`
+  return `${n} × ${cfg.reps}${load}${skill}`
 }
 
 // Drop superset ids that no longer have an adjacent partner (after unlink/reorder/remove).
@@ -105,7 +117,7 @@ export function lastEntryFor(S, exId) {
     // `target` is what the session prescribed; finished workouts carry it so labels and the
     // progression engine can read a session back the way it was logged. Older workouts have
     // none — modeOf() falls back to the body part for them, which is what they were.
-    if (en && en.sets.some(s => s.done)) return { d: S.workouts[i].d, sets: en.sets.filter(s => s.done), target: en.target || null }
+    if (en && en.sets.some(s => s.done)) return { d: S.workouts[i].d, sets: en.sets.filter(s => s.done), target: en.target || null, note: en.note || null }
   }
   return null
 }

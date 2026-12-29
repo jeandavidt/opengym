@@ -8,7 +8,8 @@ Design a complete plan from `coachProfile` (their intake answers) and, if presen
 - Fit `coachProfile.sessionMin` minutes: roughly 2–3 minutes per straight set including rest; supersets (`sg`) buy time back when the session is tight.
 - Only exercises from `library`. Respect `equipment`, `limitations`, and `dislikes` — a plan someone will not do is a plan that failed.
 - If `history.workingWeights` is present, any starting `weight` you set must be at or below what they have already handled for that exercise. For anything they have not trained, omit `weight` entirely — the app's first session sets the baseline.
-- 1–7 routines, each 3–12 exercises, compound work before accessories.
+- 1–7 routines, each 3–12 exercises: skill work first (with `"skill": true`), then compound strength movements, then accessories/core.
+- When `coachProfile.targetSkills` is present, build appropriate prerequisite progressions from `library` (using `"mode": "time"` for isometric holds like levers, planche, L-sit, handstands, hollow body, and dead hangs) and balance vertical/horizontal push & pull plus lower-body work.
 
 ## Output
 

@@ -116,3 +116,33 @@ test('declined changes are carried forward so the Coach does not nag', () => {
   assert.equal(p.previouslyDeclined.length, 1);
   assert.equal(p.previouslyDeclined[0].type, 'sets');
 });
+
+test('calisthenics gear filters match curated pack and upstream bodyweight lifts', () => {
+  const rings = payload.librarySlice({}, ['gymnastic rings']);
+  assert.ok(rings.some(e => e.id === 'cal_ring_row'), 'curated ring exercise included');
+  assert.ok(rings.some(e => e.id === '0677'), 'upstream ring dips matched via gear tags');
+  assert.ok(!rings.some(e => e.eq === 'barbell'), 'barbell exercises excluded');
+});
+
+test('calisthenics skill goals, hold quality and form notes survive into the payload', () => {
+  const S = sampleState({
+    coach: {
+      consent: { agreedAt: new Date().toISOString(), version: 1 },
+      profile: { goal: 'calisthenics_skills', targetSkills: ['front_lever', 'handstand'], daysPerWeek: 3, equipment: ['pull-up bar', 'parallettes'] }
+    }
+  });
+  S.routines[0].ex.push({ id: 'cal_tuck_fl', sets: 3, sec: 20, mode: 'time', skill: true });
+  S.workouts[0].entries.push({
+    id: 'cal_tuck_fl',
+    note: 'hips slightly piked on set 3',
+    target: { sets: 3, sec: 20, mode: 'time', skill: true },
+    sets: [{ sec: 20, w: 0, done: true, rpe: 8, q: 'clean' }, { sec: 20, w: 0, done: true, rpe: 9, q: 'shaky' }, { sec: 18, w: 0, done: true, q: 'broken' }]
+  });
+  const p = payload.build(S, 'u1', { kind: 'review' });
+  assert.deepEqual(p.coachProfile.targetSkills, ['front_lever', 'handstand']);
+  assert.equal(p.plan.routines[0].ex.find(e => e.id === 'cal_tuck_fl').skill, true);
+  const fl = p.window.workouts[0].entries.find(e => e.id === 'cal_tuck_fl');
+  assert.equal(fl.note, 'hips slightly piked on set 3');
+  assert.equal(fl.sets[0].q, 'clean');
+  assert.equal(fl.sets[2].q, 'broken');
+});

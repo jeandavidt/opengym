@@ -62,7 +62,8 @@ function readSession(entry, fallback) {
   if (mode === 'time') {
     const goal = target.sec || 0;
     const held = sets.map(s => (s.done ? (s.sec || 0) : 0));
-    return { mode, goal, ok: goal > 0 && enough && held.length > 0 && held.every(h => h >= goal) };
+    const formBroken = sets.some(s => s.done && s.q === 'broken');
+    return { mode, goal, ok: goal > 0 && enough && !formBroken && held.length > 0 && held.every(h => h >= goal) };
   }
   const goal = target.reps || 0;
   const reps = sets.map(s => (s.done ? (s.r || 0) : 0));
@@ -87,6 +88,7 @@ function cleanEx(e) {
   if (e.inc > 0) o.inc = e.inc;
   if (e.repsMin != null) o.repsMin = e.repsMin;
   if (e.sg) o.sg = e.sg;
+  if (e.skill) o.skill = true;
   return o;
 }
 /**
@@ -113,7 +115,7 @@ export function canonicalPlan(S) {
           min: mode === 'cardio' ? (e.min || 0) : 0,
           speed: mode === 'cardio' ? (e.speed || 0) : 0,
           weight: mode === 'cardio' ? 0 : (e.weight || 0),
-          prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, sg: e.sg || ''
+          prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, sg: e.sg || '', skill: !!e.skill
         };
       })
     })),
@@ -134,10 +136,12 @@ export function cleanPlan(S) {
 export function librarySlice(S, equipment) {
   const wanted = (equipment || []).map(x => String(x).toLowerCase());
   const customs = (S.customEx || []).map(c => ({ id: c.id, n: c.n, bp: c.bp, tg: null, eq: 'custom', custom: true }));
-  // No equipment stated (or "everything") ⇒ the whole catalogue. Filtering to nothing would
-  // leave the Coach unable to propose anything at all, which is a worse failure than a
-  // slightly larger payload.
-  const base = wanted.length ? LIBRARY.filter(e => wanted.includes((e.eq || '').toLowerCase())) : LIBRARY;
+  // Match either the exercise's primary `eq` or any of its calisthenics `gear` tags so
+  // selecting "pull-up bar", "gymnastic rings", "dip bars", "parallettes" or "wall"
+  // surfaces both the curated calisthenics pack and matching upstream bodyweight lifts.
+  const base = wanted.length
+    ? LIBRARY.filter(e => wanted.includes((e.eq || '').toLowerCase()) || (Array.isArray(e.gear) && e.gear.some(g => wanted.includes(String(g).toLowerCase()))))
+    : LIBRARY;
   return [...customs, ...(base.length ? base : LIBRARY)];
 }
 export const libraryHas = id => LIB_BY_ID.has(id);
@@ -215,7 +219,8 @@ function cleanWorkout(w) {
     entries: (w.entries || []).map(en => ({
       id: en.id,
       name: libraryName(en.id),
-      target: en.target ? { sets: en.target.sets, reps: en.target.reps, sec: en.target.sec, weight: en.target.weight } : null,
+      ...(en.note ? { note: String(en.note).slice(0, 200) } : {}),
+      target: en.target ? { sets: en.target.sets, reps: en.target.reps, sec: en.target.sec, weight: en.target.weight, ...(en.target.skill ? { skill: true } : {}) } : null,
       sets: (en.sets || []).map(s => {
         const o = { done: !!s.done };
         if (s.w != null) o.w = s.w;
@@ -225,6 +230,7 @@ function cleanWorkout(w) {
         if (s.speed != null) o.speed = s.speed;
         if (s.rir != null) o.rir = s.rir;
         if (s.rpe != null) o.rpe = s.rpe;
+        if (s.q === 'clean' || s.q === 'shaky' || s.q === 'broken') o.q = s.q;
         return o;
       })
     }))
@@ -254,6 +260,7 @@ export function build(S, uid, opts = {}) {
     coachProfile: profile ? {
       goal: profile.goal || null,
       experience: profile.experience || null,
+      ...(Array.isArray(profile.targetSkills) && profile.targetSkills.length ? { targetSkills: profile.targetSkills.map(x => String(x).slice(0, 40)).slice(0, 12) } : {}),
       daysPerWeek: profile.daysPerWeek || null,
       preferredDays: profile.preferredDays || [],
       sessionMin: profile.sessionMin || null,

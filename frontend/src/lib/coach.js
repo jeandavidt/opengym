@@ -64,7 +64,7 @@ export function canonicalPlan(S) {
           min: mode === 'cardio' ? (e.min || 0) : 0,
           speed: mode === 'cardio' ? (e.speed || 0) : 0,
           weight: mode === 'cardio' ? 0 : (e.weight || 0),
-          prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, sg: e.sg || ''
+          prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, sg: e.sg || '', skill: !!e.skill
         }
       })
     })),
@@ -76,7 +76,7 @@ export function canonicalPlan(S) {
 export function hashPlan(plan) {
   const canon = JSON.stringify({
     routines: (plan?.routines || []).map(r => [r.id, r.name, r.prog, (r.ex || []).map(e =>
-      [e.id, e.mode, e.sets, e.reps, e.sec, e.min, e.speed, e.weight, e.prog, e.inc, e.repsMin, e.sg].join(':')
+      [e.id, e.mode, e.sets, e.reps, e.sec, e.min, e.speed, e.weight, e.prog, e.inc, e.repsMin, e.sg, e.skill ? 1 : 0].join(':')
     )]),
     week: Object.keys(plan?.week || {}).sort().map(k => k + '=' + plan.week[k])
   })
@@ -250,6 +250,7 @@ const CHANGE_APPLY = {
     else e.reps = a.reps || 10
     if (a.weight > 0) e.weight = a.weight
     if (POLICIES.includes(a.prog)) e.prog = a.prog
+    if (a.skill) e.skill = true
     const at = Number.isInteger(a.position) ? Math.min(a.position, r.ex.length) : r.ex.length
     r.ex.splice(at, 0, e)
     cleanupSg(r.ex)
@@ -310,7 +311,8 @@ const CHANGE_APPLY = {
       ...(POLICIES.includes(a.prog) ? { prog: a.prog } : {}),
       ex: a.ex.map(e => ({
         id: e.id, sets: e.sets || 3, mode: e.mode || 'reps',
-        ...(e.mode === 'time' ? { sec: e.sec || 45 } : { reps: e.reps || 10 })
+        ...(e.mode === 'time' ? { sec: e.sec || 45 } : { reps: e.reps || 10 }),
+        ...(e.skill ? { skill: true } : {})
       }))
     })
   },

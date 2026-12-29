@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
-import { EXDB, BODYPARTS, allExercises, equipmentOf } from '../lib/exercises.js'
+import { EXDB, BODYPARTS, allExercises, equipmentOf, isCalisthenics, matchesEquipment } from '../lib/exercises.js'
+import { ladderForExercise } from '../lib/skills.js'
 import { bestWeightFor } from '../lib/history.js'
 import { fmtNum } from '../lib/format.js'
 import { t } from '../lib/i18n.js'
@@ -10,22 +12,32 @@ import Icon from '../components/Icon.jsx'
 import { Button } from '../components/ui.jsx'
 
 export default function Library() {
+  const nav = useNavigate()
   const S = useStore(s => s.S)
   const [q, setQ] = useState('')
+  const [calOnly, setCalOnly] = useState(true)
   const [bp, setBp] = useState('')
   const [eq, setEq] = useState('')
   const [shown, setShown] = useState(40)
   const ql = q.toLowerCase().trim()
-  const base = allExercises(S).filter(e => (!bp || e.bp === bp) && (!ql || e.n.toLowerCase().includes(ql) || e.tg.includes(ql) || e.eq.includes(ql) || (e.desc || '').toLowerCase().includes(ql)))
-  const eqOpts = equipmentOf(base)
+  const pool = allExercises(S).filter(e => !calOnly || isCalisthenics(e))
+  const base = pool.filter(e => (!bp || e.bp === bp) && (!ql || e.n.toLowerCase().includes(ql) || (e.tg || '').includes(ql) || (e.eq || '').includes(ql) || (e.gear || []).some(g => g.includes(ql)) || (e.desc || '').toLowerCase().includes(ql)))
+  const eqOpts = equipmentOf(base, { calisthenicsOnly: calOnly })
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
   const eqOn = eqOpts.includes(eq) ? eq : ''
-  const f = eqOn ? base.filter(e => e.eq === eqOn) : base
+  const f = eqOn ? base.filter(e => matchesEquipment(e, eqOn)) : base
 
   return <>
-    <div className="hdr"><div><h1>{t('Exercises')}</h1><div className="sub">{t('{0} exercises with animations', EXDB.length)}</div></div></div>
+    <div className="hdr">
+      <div><h1>{t('Exercises')}</h1><div className="sub">{calOnly ? t('{0} calisthenics & bodyweight exercises', pool.length) : t('{0} exercises total', EXDB.length)}</div></div>
+      <Button size="sm" variant="tinted" icon="pullup" onClick={() => nav('/skills')}>{t('Skills')}</Button>
+    </div>
     <div className="search" style={{ marginBottom: 10 }}><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
       <input className="input" placeholder={t('Search…')} value={q} onChange={e => { setQ(e.target.value); setShown(40) }} /></div>
+    <div className="chips" style={{ marginBottom: 8 }}>
+      <button className={'chip nocap' + (calOnly ? ' on' : '')} onClick={() => { setCalOnly(true); setEq(''); setShown(40) }}>{t('Calisthenics')}</button>
+      <button className={'chip nocap' + (!calOnly ? ' on' : '')} onClick={() => { setCalOnly(false); setEq(''); setShown(40) }}>{t('All equipment')}</button>
+    </div>
     <div className="chips" style={{ marginBottom: eqOpts.length > 1 ? 8 : 12 }}>
       <button className={'chip nocap' + (!bp ? ' on' : '')} onClick={() => { setBp(''); setEq(''); setShown(40) }}>{t('All')}</button>
       {BODYPARTS.map(b => <button key={b} className={'chip' + (bp === b ? ' on' : '')} onClick={() => { setBp(b); setEq(''); setShown(40) }}>{t(b)}</button>)}
@@ -41,9 +53,10 @@ export default function Library() {
       </div>
       {f.slice(0, shown).map(e => {
         const best = bestWeightFor(S, e.id)
+        const lad = ladderForExercise(e.id)
         return <div key={e.id} className="item" onClick={() => exerciseDetailSheet(e)}>
           <Thumb ex={e} />
-          <div className="grow"><div className="tt capitalize">{e.n}</div><div className="ss capitalize">{t(e.tg || e.bp)} · {t(e.eq)}</div></div>
+          <div className="grow"><div className="tt capitalize">{e.n}</div><div className="ss capitalize">{t(e.tg || e.bp)} · {t(e.eq)}{lad ? ' · ' + t(lad.tree.name) : ''}</div></div>
           {best > 0 && <span className="tag acc">{fmtNum(best)}</span>}
           <Button size="sm" variant="tinted" icon="plus" onClick={ev => { ev.stopPropagation(); addToRoutineSheet(e) }}>{t('Plan')}</Button>
         </div>

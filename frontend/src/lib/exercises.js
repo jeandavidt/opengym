@@ -1,17 +1,77 @@
-import { EXDB } from './exercises-data.js'
+import { EXDB as BASE_EXDB } from './exercises-data.js'
+import { CALISTHENICS_EX } from './calisthenics-data.js'
 import { t } from './i18n.js'
 
-export { EXDB }
+export { CALISTHENICS_EX }
+export const EXDB = [...BASE_EXDB, ...CALISTHENICS_EX]
 export const EXIDX = {}
 EXDB.forEach(e => { EXIDX[e.id] = e })
 export const BODYPARTS = [...new Set(EXDB.map(e => e.bp))].sort()
 
+// Calisthenics equipment taxonomy — surfaced in Library, Exercise Picker and Coach Intake.
+export const CALISTHENICS_GEAR = [
+  'body weight', 'pull-up bar', 'gymnastic rings', 'dip bars',
+  'parallettes', 'wall', 'band', 'weight vest', 'weighted'
+]
+
+// Upstream exercises that are isometric holds by nature (should default to Time mode when added).
+const UPSTREAM_TIMED_IDS = new Set([
+  '3296', '3297', '3298', '3299', '3300', '3301', '3302', '3314',
+  '3419', '3420', '0464', '1775', '2135', '3544', '3663', '3665'
+])
+
+// Infer calisthenics gear tags for upstream bodyweight exercises so filters like
+// "pull-up bar", "dip bars" or "gymnastic rings" surface both the curated pack and upstream hits.
+export function gearOf(ex) {
+  if (!ex) return []
+  if (Array.isArray(ex.gear) && ex.gear.length) return ex.gear
+  const out = new Set()
+  if (ex.eq) out.add(ex.eq)
+  const n = (ex.n || '').toLowerCase()
+  if (ex.eq === 'body weight' || ex.eq === 'weighted' || ex.eq === 'assisted' || ex.eq === 'band') {
+    if (/pull-?up|chin-?up|muscle-?up|hanging|front lever|back lever|skin the cat/.test(n)) out.add('pull-up bar')
+    if (/ring\b|rings\b|straps|suspended/.test(n)) out.add('gymnastic rings')
+    if (/\bdip\b|\bdips\b|parallel bar/.test(n) && !/bench|floor|ring/.test(n)) out.add('dip bars')
+    if (/l-sit|v-sit|planche/.test(n)) out.add('parallettes')
+    if (/\bwall\b|handstand/.test(n)) out.add('wall')
+    if (ex.eq === 'weighted') out.add('weight vest')
+  }
+  return [...out]
+}
+
+export function isCalisthenics(ex) {
+  if (!ex) return false
+  if (ex.cal) return true
+  return ['body weight', 'weighted', 'assisted', 'band', 'pull-up bar', 'gymnastic rings', 'dip bars', 'parallettes', 'wall', 'weight vest'].includes(ex.eq)
+}
+
+export function matchesEquipment(ex, eq) {
+  if (!eq) return true
+  if (ex.eq === eq) return true
+  return gearOf(ex).includes(eq)
+}
+
+export function isDefaultTimed(idOrEx) {
+  const ex = typeof idOrEx === 'string' ? EXIDX[idOrEx] : idOrEx
+  if (!ex) return false
+  if (ex.defaultMode === 'time') return true
+  return UPSTREAM_TIMED_IDS.has(ex.id)
+}
+
 // Equipment options present in a given list of exercises, most common first (issue #6).
 // Deriving them from the *already filtered* list keeps the chip row short and means
 // every body-part × equipment combination on screen has results behind it.
-export function equipmentOf(list) {
+// When `calisthenicsOnly` is true, gear tags (pull-up bar, rings, dip bars, parallettes, wall)
+// are counted too so calisthenics athletes can filter by their actual setup.
+export function equipmentOf(list, { calisthenicsOnly = false } = {}) {
   const c = {}
-  list.forEach(e => { if (e.eq) c[e.eq] = (c[e.eq] || 0) + 1 })
+  list.forEach(e => {
+    const tags = calisthenicsOnly ? gearOf(e) : (e.eq ? [e.eq] : [])
+    tags.forEach(g => {
+      if (calisthenicsOnly && !CALISTHENICS_GEAR.includes(g)) return
+      c[g] = (c[g] || 0) + 1
+    })
+  })
   return Object.keys(c).sort((a, b) => c[b] - c[a] || (a < b ? -1 : 1))
 }
 

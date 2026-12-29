@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
-import { effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, EFFORT, effortOf, stepEffort, capEffort } from '../lib/history.js'
+import { effectiveRoutine, lastEntryFor, bestWeightFor, buildSets, setsDoneActive, supersetUnits, unitOf, setLabel, modeOf, EFFORT, effortOf, stepEffort, capEffort, HOLD_QUALITY } from '../lib/history.js'
 import { fmtNum, fmtDate, todayISO, exCount, DAYN } from '../lib/format.js'
 import { beep, vibrate } from '../lib/sound.js'
 import { t } from '../lib/i18n.js'
@@ -13,6 +13,7 @@ import { startFlow, exercisePicker, exConfigSheet, exerciseDetailSheet, topWeigh
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
 import { nextPrescription, applyPrescription } from '../lib/progression.js'
+import { swapRungInRoutines, starterConfigForRung } from '../lib/skills.js'
 import { glyphOf } from '../lib/glyphs.js'
 
 /* ---------- start chooser (no active workout) ---------- */
@@ -54,7 +55,7 @@ function Elapsed({ start }) {
 }
 
 /* ---------- one exercise block (reps: weight×reps · time: a held duration · cardio: duration+speed) ---------- */
-function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemoveSet, onStartTimed }) {
+function ExerciseBlock({ entryIdx, compact, onToggle, onField, onNote, onAddSet, onRemoveSet, onStartTimed, onLevelUp }) {
   const S = useStore(s => s.S)
   const working = useUI(s => s.work)
   const entry = S.active.entries[entryIdx]
@@ -62,7 +63,14 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
   const mode = modeOf({ ...(entry.target || {}), id: entry.id })
   const cardio = mode === 'cardio'
   const timed = mode === 'time'
+  const isSkill = !!entry.target?.skill
   const last = lastEntryFor(S, entry.id)
+  // For bodyweight timed holds (L-sit, levers, handstand, planks), hide the unused 0 kg
+  // column by default so Seconds + RPE/RIR + Play + Check fit comfortably on narrow phones.
+  const hasTimedLoad = timed && ((entry.target?.weight || 0) > 0 || entry.sets.some(s => (s.w || 0) > 0))
+  const [showLoad, setShowLoad] = useState(hasTimedLoad)
+  const [showNote, setShowNote] = useState(!!entry.note)
+  const timedWithLoad = timed && (showLoad || hasTimedLoad)
   // The same number the "confirm your working weight" sheet calls your best, so the two
   // never disagree inside one session: heaviest logged set, or the working weight you kept.
   const best = cardio ? 0 : Math.max(bestWeightFor(S, entry.id), (S.exWeights[entry.id] || {}).w || 0)
@@ -73,14 +81,15 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
     : timed ? { f: 'sec', step: 5, dec: false, hd: t('Seconds') }
       : { f: 'w', step: 2.5, dec: true, hd: t('Weight ({0})', S.unit) }
   const col2 = cardio ? { f: 'speed', step: 0.5, dec: true, hd: t('Speed (km/h)') }
-    : timed ? { f: 'w', step: 2.5, dec: true, hd: t('Weight ({0})', S.unit) }
-      : { f: 'r', step: 1, dec: false, hd: t('Reps') }
-  // Effort (RIR or RPE, whichever the profile logs) only makes sense for weighted rep sets,
-  // not cardio/timed holds, and is opt-in since it adds a third stepper to every row. `opt`
-  // because an unlogged effort is not the same as 0 — RIR 0 says the set went to failure.
+    : timedWithLoad ? { f: 'w', step: 2.5, dec: true, hd: t('Weight ({0})', S.unit) }
+      : timed ? null
+        : { f: 'r', step: 1, dec: false, hd: t('Reps') }
+  // Effort (RIR or RPE) is supported on both reps AND timed isometric holds (front lever,
+  // L-sit, planche, hangs). `opt` because an unlogged effort is not the same as 0.
   const kind = effortOf(S)
   const eff = EFFORT[kind]
-  const col3 = mode === 'reps' && eff ? { ...eff, eff: kind, dec: true, opt: true, hd: t(eff.hd) } : null
+  const col3 = (mode === 'reps' || mode === 'time') && eff ? { ...eff, eff: kind, dec: true, opt: true, hd: t(eff.hd) } : null
+  const isThreeCol = !!(col2 && col3)
   // The effort column walks its own scale — see stepEffort. Weight and reps step up from 0
   // with no ceiling, as they always did.
   const bump = (s, i, col, dir) => {
@@ -106,34 +115,66 @@ function ExerciseBlock({ entryIdx, compact, onToggle, onField, onAddSet, onRemov
     </div>
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
       {cardio && <span className="tag acc"><Icon name="figureRun" />{t('Cardio')}</span>}
+      {isSkill && <span className="tag acc"><Icon name="sparkles" />{t('Skill work')}</span>}
       {(ex.tg || ex.bp) && <span className="tag">{t(ex.tg || ex.bp)}</span>}
       {ex.eq && <span className="tag">{t(ex.eq)}</span>}
       {best > 0 && <span className="tag nocap">{t('Best:')} {fmtNum(best)} {S.unit}</span>}
     </div>
-    {last && <div className="small dim" style={{ marginBottom: 4 }}>{t('Last time')} ({fmtDate(last.d)}): {last.sets.map(s => setLabel(entry.id, s, last.target)).join(', ')}</div>}
+    {isSkill && <div className="progline" style={{ marginBottom: 4 }}>
+      <Icon name="sparkles" />
+      <span>{t('Skill work — practice fresh, focus on clean form, and stop before form breaks.')}</span>
+    </div>}
+    {last && <div className="small dim" style={{ marginBottom: 4 }}>
+      {t('Last time')} ({fmtDate(last.d)}): {last.sets.map(s => setLabel(entry.id, s, last.target)).join(', ')}
+      {last.note && <div className="small muted" style={{ marginTop: 2 }}>“{last.note}”</div>}
+    </div>}
     {plan && plan.why && plan.kind !== 'off' && <div className={'progline' + (plan.kind === 'deload' ? ' warn' : '')}>
       <Icon name={plan.kind === 'up' ? 'arrowUp' : plan.kind === 'deload' ? 'arrowDown' : 'lightbulb'} />
       <span>{t(...plan.why)}</span>
     </div>}
+    {plan && plan.levelUp && <div className="row between" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, background: 'color-mix(in srgb,var(--acc) 12%,transparent)', gap: 8 }}>
+      <div className="small">
+        <b className="accent">{t('Ready to level up!')}</b>{' '}
+        <span className="capitalize">{exOr(plan.levelUp.next.id).n}</span>
+      </div>
+      <Button size="sm" variant="primary" icon="arrowUp" onClick={() => onLevelUp(plan.levelUp.next)}>{t('Level up')}</Button>
+    </div>}
     <div className="card" style={{ marginTop: 10, marginBottom: 0 }}>
       {/* the header carries the same eff3 sizing as the rows, or the labels drift off their columns */}
-      <div className={'sethead' + (col3 ? ' eff3' : '')}><span className="n-sp" /><span className="w-sp">{col1.hd}</span><span className="r-sp">{col2.hd}</span>{col3 && <span className="eff-sp">{col3.hd}</span>}{timed && <span className="ck-sp" />}<span className="ck-sp" /></div>
-      {entry.sets.map((s, i) => <div key={i} className={'setrow' + (s.done ? ' done' : '') + (col3 ? ' eff3' : '')}>
-        <div className="n">{i + 1}</div>
-        {cell(s, i, col1, 'w')}
-        {cell(s, i, col2, 'r')}
-        {col3 && cell(s, i, col3, 'eff')}
-        {/* A timed set is started, not typed: the timer counts the hold down and checks the
-            set off itself. The checkbox stays for anyone who timed it on their own watch. */}
-        {timed && <button className="setgo" aria-label={t('Start set')} disabled={s.done || !!working}
-          onClick={() => onStartTimed(i)}><Icon name="play" /></button>}
-        <Check checked={s.done} onChange={() => onToggle(i)} />
+      <div className={'sethead' + (isThreeCol ? ' eff3' : '') + (timed && isThreeCol ? ' timed-eff3' : '')}><span className="n-sp" /><span className="w-sp">{col1.hd}</span>{col2 && <span className="r-sp">{col2.hd}</span>}{col3 && <span className="eff-sp">{col3.hd}</span>}{timed && <span className="ck-sp" />}<span className="ck-sp" /></div>
+      {entry.sets.map((s, i) => <div key={i}>
+        <div className={'setrow' + (s.done ? ' done' : '') + (isThreeCol ? ' eff3' : '') + (timed && isThreeCol ? ' timed-eff3' : '')}>
+          <div className="n">{i + 1}</div>
+          {cell(s, i, col1, 'w')}
+          {col2 && cell(s, i, col2, 'r')}
+          {col3 && cell(s, i, col3, 'eff')}
+          {/* A timed set is started, not typed: the timer counts the hold down and checks the
+              set off itself. The checkbox stays for anyone who timed it on their own watch. */}
+          {timed && <button className="setgo" aria-label={t('Start set')} disabled={s.done || !!working}
+            onClick={() => onStartTimed(i)}><Icon name="play" /></button>}
+          <Check checked={s.done} onChange={() => onToggle(i)} />
+        </div>
+        {timed && <div className="qual-row">
+          <span className="dim" style={{ fontSize: 11 }}>{t('Hold:')}</span>
+          {HOLD_QUALITY.map(opt => <button key={opt.value}
+            className={'qual-pill' + (s.q === opt.value ? ' on ' + opt.value : '')}
+            onClick={() => onField(i, 'q', s.q === opt.value ? null : opt.value)}>
+            {t(opt.label)}
+          </button>)}
+        </div>}
       </div>)}
       <div style={{ height: 8 }} />
-      <div className="row">
+      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <Button size="sm" icon="minus" disabled={entry.sets.length <= 1} onClick={onRemoveSet}>{t('Remove set')}</Button>
         <Button size="sm" icon="plus" onClick={onAddSet}>{t('Add set')}</Button>
+        {timed && !timedWithLoad && <Button size="sm" variant="ghost" onClick={() => setShowLoad(true)}>{t('+ Weight')}</Button>}
+        {(timed || isSkill) && !showNote && <Button size="sm" variant="ghost" icon="pencil" onClick={() => setShowNote(true)}>{t('Form note')}</Button>}
       </div>
+      {showNote && <div style={{ marginTop: 8 }}>
+        <input className="input ex-form-note" maxLength={200} value={entry.note || ''}
+          onChange={e => onNote(e.target.value)}
+          placeholder={t('Form / hold cue (e.g. “clean straight line”, “hips slightly piked on set 3”)')} />
+      </div>}
     </div>
   </>
 }
@@ -160,6 +201,25 @@ function ActiveWorkout() {
   const setField = (idx, i, field, v) => mutEntry(idx, e => {
     if (v == null) delete e.sets[i][field]; else e.sets[i][field] = v
   })
+  const setNote = (idx, txt) => mutEntry(idx, e => {
+    const v = String(txt || '').slice(0, 200)
+    if (v.trim()) e.note = v; else delete e.note
+  })
+  const levelUpEntry = (idx, nextRung) => {
+    const fromId = A.entries[idx].id
+    const anyDone = A.entries[idx].sets.some(s => s.done)
+    update(s => {
+      swapRungInRoutines(s, fromId, nextRung, s.active.routineId || null)
+      if (!anyDone) {
+        const cfg = { id: nextRung.id, ...starterConfigForRung(nextRung) }
+        const routine = s.routines.find(r => r.id === s.active.routineId)
+        const plan = nextPrescription(s, cfg, routine)
+        const prevSg = s.active.entries[idx].sg
+        s.active.entries[idx] = { id: nextRung.id, ...(prevSg ? { sg: prevSg } : {}), target: { ...cfg }, plan, sets: applyPrescription(buildSets(s, cfg), plan) }
+      }
+    })
+    useUI.getState().toast(t('Levelled up to {0}!', exOr(nextRung.id).n))
+  }
   const modeAt = idx => modeOf({ ...(A.entries[idx].target || {}), id: A.entries[idx].id })
   const addSet = idx => mutEntry(idx, e => {
     const l = e.sets[e.sets.length - 1]
@@ -193,12 +253,15 @@ function ActiveWorkout() {
         beep(S.sound, 1040, 0.12); vibrate(30)
         const isLastExInUnit = idx === unit[unit.length - 1]
         const unitDone = unit.every(ui => (ui === idx ? e : A.entries[ui]).sets.every(x => x.done))
-        if (isLastExInUnit && !unitDone) startRest(S.restSec)
+        const isSkillEx = !!e.target?.skill
+        if (isLastExInUnit && !unitDone) startRest(isSkillEx ? Math.max(S.restSec || 90, 120) : S.restSec)
         else if (unitDone) stopRest()
         if (unitDone && isLastUnit) workoutDone = true      // last exercise's last set → done
-        // Only reps training has a "working weight" worth confirming — a bodyweight plank
-        // has nothing to put in that slider.
-        if (e.sets.every(x => x.done)) { exJustDone = true; if (m === 'reps' && !e.asked) { e.asked = true; askTop = true } }
+        // Only weighted reps training has a "working weight" worth confirming — pure bodyweight
+        // calisthenics (0 kg), timed holds and skill work skip the barbell weight slider.
+        const maxLoggedW = Math.max(0, ...e.sets.filter(x => x.done).map(x => x.w || 0))
+        const hasExternalLoad = maxLoggedW > 0 || ((S.exWeights[e.id] || {}).w || 0) > 0
+        if (e.sets.every(x => x.done)) { exJustDone = true; if (m === 'reps' && !isSkillEx && hasExternalLoad && !e.asked) { e.asked = true; askTop = true } }
       }
     })
     // reps: topWeight first (it chains into the finish/continue prompt on the last unit).
@@ -252,11 +315,11 @@ function ActiveWorkout() {
           {unit.map((idx, k) => <div key={idx} className="ss-ex">
             {k > 0 && <div className="ss-amp">+</div>}
             <ExerciseBlock entryIdx={idx} compact
-              onToggle={i => toggle(idx, i)} onField={(i, f, v) => setField(idx, i, f, v)} onAddSet={() => addSet(idx)} onRemoveSet={() => removeSet(idx)} onStartTimed={i => startTimed(idx, i)} />
+              onToggle={i => toggle(idx, i)} onField={(i, f, v) => setField(idx, i, f, v)} onNote={txt => setNote(idx, txt)} onAddSet={() => addSet(idx)} onRemoveSet={() => removeSet(idx)} onStartTimed={i => startTimed(idx, i)} onLevelUp={r => levelUpEntry(idx, r)} />
           </div>)}
         </div>
       ) : (
-        <ExerciseBlock entryIdx={cur} onToggle={i => toggle(cur, i)} onField={(i, f, v) => setField(cur, i, f, v)} onAddSet={() => addSet(cur)} onRemoveSet={() => removeSet(cur)} onStartTimed={i => startTimed(cur, i)} />
+        <ExerciseBlock entryIdx={cur} onToggle={i => toggle(cur, i)} onField={(i, f, v) => setField(cur, i, f, v)} onNote={txt => setNote(cur, txt)} onAddSet={() => addSet(cur)} onRemoveSet={() => removeSet(cur)} onStartTimed={i => startTimed(cur, i)} onLevelUp={r => levelUpEntry(cur, r)} />
       )}
     </> : <div className="empty"><div className="ico"><Icon name="shuffle" /></div>{t('Freestyle workout — add your first exercise.')}</div>}
 

@@ -18,6 +18,7 @@
 
 import { modeOf } from './history.js'
 import { EXIDX } from './exercises.js'
+import { ladderForExercise } from './skills.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'time']
 
@@ -62,10 +63,12 @@ export function defaultIncrement(exId, unit) {
 export const DEFAULT_SEC_INCREMENT = 5
 
 // The policy in force for one exercise: its own override, else the routine's default, else
-// the mode's default. Reps keeps behaving the way the app always did (all reps → add a step).
+// the mode's default. Skill-work exercises stay off automatic load progression unless the user
+// explicitly overrides them — skill work is practiced fresh for quality, not ground to failure.
 export function policyFor(cfg, routine, mode) {
   const m = mode || modeOf(cfg || {})
   const allowed = POLICIES_FOR[m] || ['off']
+  if (cfg && cfg.skill && !cfg.prog) return 'off'
   const pick = (cfg && cfg.prog) || (routine && routine.prog) || (m === 'reps' ? 'linear' : 'off')
   return allowed.includes(pick) ? pick : 'off'
 }
@@ -105,11 +108,12 @@ export function readSession(entry, fallback) {
   if (mode === 'time') {
     const goal = target.sec || 0
     const held = sets.map(s => (s.done ? (s.sec || 0) : 0))
+    const formBroken = sets.some(s => s.done && s.q === 'broken')
     return {
-      mode, goal, held,
+      mode, goal, held, formBroken,
       weight: Math.max(0, ...sets.filter(s => s.done).map(s => s.w || 0)),
       best: Math.max(0, ...held),
-      ok: goal > 0 && enough && held.length > 0 && held.every(h => h >= goal)
+      ok: goal > 0 && enough && !formBroken && held.length > 0 && held.every(h => h >= goal)
     }
   }
   const goal = target.reps || 0
@@ -165,28 +169,50 @@ export function nextPrescription(S, cfg, routine) {
   const stalls = stallCount(sessions)
   const deloadAt = DELOAD_AFTER[policy] || 3
 
+  const ladder = ladderForExercise(cfg.id)
+
   if (mode === 'time') {
     if (last.ok) {
-      const sec = (last.goal || cfg.sec || 0) + inc
+      const nextGoal = (last.goal || cfg.sec || 0)
+      if (ladder?.next && ladder.rung.mode === 'time' && nextGoal >= ladder.rung.mastery.sec) {
+        const nextEx = EXIDX[ladder.next.id]
+        return {
+          policy, kind: 'up', sec: nextGoal,
+          levelUp: { treeId: ladder.tree.id, treeName: ladder.tree.name, next: ladder.next },
+          why: ['Mastery hold hit — ready to level up to {0}!', nextEx?.n || ladder.next.id]
+        }
+      }
+      const sec = nextGoal + inc
       return { policy, kind: 'up', sec, why: ['Held every set for the full time — target up by {0}s.', inc] }
     }
     if (stalls >= deloadAt) {
       const sec = deloadTo(last.goal || cfg.sec || 0, 5)
-      return { policy, kind: 'deload', sec, why: ['Short {0} sessions in a row — back off to {1}s and build up again.', stalls, sec] }
+      const regress = ladder?.prev ? { treeId: ladder.tree.id, treeName: ladder.tree.name, prev: ladder.prev } : undefined
+      return { policy, kind: 'deload', sec, regress, why: ['Short {0} sessions in a row — back off to {1}s and build up again.', stalls, sec] }
     }
-    return { policy, kind: 'hold', sec: last.goal || cfg.sec, why: ['Last time came up short — same target again.'] }
+    return { policy, kind: 'hold', sec: last.goal || cfg.sec, why: [last.formBroken ? 'Form broke on a hold last time — repeat for cleaner sets.' : 'Last time came up short — same target again.'] }
   }
 
   const w = last.weight
   // Bodyweight work carries no external load, so there is nothing to add or take away —
-  // "deload your push-ups to 2.5 kg" is not advice. Progress in reps instead. This runs
-  // ahead of the individual policies because it is true for all of them; a rep range set on
-  // top of it simply gets passed once you exceed it, which is the right moment to add load
-  // or move to a harder variation anyway.
+  // "deload your push-ups to 2.5 kg" is not advice. Progress in reps instead, and when a
+  // calisthenics skill ladder rung hits its mastery target, prompt to level up to the next
+  // leverage progression.
   if (w <= 0) {
     const goal = last.goal || cfg.reps || 0
-    if (last.ok && goal > 0) return { policy, kind: 'up', weight: 0, reps: goal + 1, why: ['Bodyweight — every rep last time, so go for {0} this time.', goal + 1] }
-    return { policy, kind: 'hold', weight: 0, reps: goal || undefined, why: ['Bodyweight — same target again until every set is clean.'] }
+    if (last.ok && goal > 0) {
+      if (ladder?.next && ladder.rung.mode === 'reps' && goal >= ladder.rung.mastery.reps) {
+        const nextEx = EXIDX[ladder.next.id]
+        return {
+          policy, kind: 'up', weight: 0, reps: goal + 1,
+          levelUp: { treeId: ladder.tree.id, treeName: ladder.tree.name, next: ladder.next },
+          why: ['Mastery target hit — ready to level up to {0}!', nextEx?.n || ladder.next.id]
+        }
+      }
+      return { policy, kind: 'up', weight: 0, reps: goal + 1, why: ['Bodyweight — every rep last time, so go for {0} this time.', goal + 1] }
+    }
+    const regress = stalls >= deloadAt && ladder?.prev ? { treeId: ladder.tree.id, treeName: ladder.tree.name, prev: ladder.prev } : undefined
+    return { policy, kind: 'hold', weight: 0, reps: goal || undefined, regress, why: ['Bodyweight — same target again until every set is clean.'] }
   }
   if (policy === 'double') {
     const top = cfg.reps || last.goal || 10

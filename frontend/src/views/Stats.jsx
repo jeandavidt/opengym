@@ -17,6 +17,7 @@ import {
   effortHistogram, isHardSet, HARD_RIR
 } from '../lib/effort.js'
 import { Button, Segmented, SelectRow } from '../components/ui.jsx'
+import { SKILL_TREES, treeProgress } from '../lib/skills.js'
 
 // Which muscles the training in a window actually hit — and, the point of the card,
 // which ones it keeps missing. Shading is relative within the window (lib/muscles.js).
@@ -209,6 +210,29 @@ export default function Stats() {
       <h2>{t('Activity — last 12 months')} <span className="dim" style={{ textTransform: 'none', letterSpacing: 0 }}>· {t('by time trained')}</span></h2>
       <Heatmap S={S} onDay={iso => { const ws = S.workouts.filter(w => w.d === iso); if (ws.length === 1) workoutDetailSheet(ws[0]); else if (ws.length) calendarSheet(iso) }} />
     </div>
+
+    {(() => {
+      const trees = SKILL_TREES.map(tr => treeProgress(S, tr))
+      const mastered = trees.reduce((n, x) => n + x.masteredCount, 0)
+      const total = trees.reduce((n, x) => n + x.total, 0)
+      const active = trees.filter(x => x.masteredCount > 0 || x.rungs.some(r => r.sessions > 0 || r.inPlan)).slice(0, 4)
+      return <div className="card tappable" style={{ cursor: 'pointer' }} onClick={() => nav('/skills')}>
+        <div className="row between" style={{ marginBottom: active.length ? 10 : 0 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>{t('Calisthenics Skills')}</h2>
+            <div className="small muted">{t('{0} of {1} progressions mastered', mastered, total)}</div>
+          </div>
+          <span className="tag acc">{t('Explore')}</span>
+        </div>
+        {active.map(({ tree, masteredCount, total: tot, pct, current }) => (
+          <div key={tree.id} className="mrow" style={{ marginTop: 6 }}>
+            <span className="nm">{t(tree.name)}</span>
+            <span className="bar"><i style={{ width: pct + '%' }} /></span>
+            <span className="v">{masteredCount}/{tot}{current?.ex ? '' : ''}</span>
+          </div>
+        ))}
+      </div>
+    })()}
 
     {S.workouts.length > 0 && <MuscleBalance S={S} />}
     {anyEffort && <EffortCard S={S} />}

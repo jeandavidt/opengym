@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
-import { EXDB, EXIDX, BODYPARTS, isCardio, allExercises, equipmentOf } from './lib/exercises.js'
+import { EXDB, EXIDX, BODYPARTS, isCardio, allExercises, equipmentOf, isCalisthenics, matchesEquipment } from './lib/exercises.js'
 import { fmtDate, fmtNum, fmtVol, fmtDur, durPart, todayISO, uid, exCount, DAYN, MONTHS_LONG, ACCENTS } from './lib/format.js'
 import { lastEntryFor, bestWeightFor, buildSets, effectiveRoutineId, workoutVolume, setsDone, setsDoneActive, lastBW, supersetUnits, unitOf, setLabel, defaultConfig, cleanupSg, modeOf, effortOf } from './lib/history.js'
 import { beep, vibrate } from './lib/sound.js'
 import { t, instrFor, getLang, INSTR_LANGS } from './lib/i18n.js'
 import { nav } from './lib/nav.js'
-import { starterRoutines } from './lib/starter.js'
+import { STARTER_PLANS } from './lib/starter.js'
+import { laddersForExercise, masteryLabel, starterConfigForRung, masteryAlertsForWorkout, swapRungInRoutines } from './lib/skills.js'
 import Media, { Thumb } from './components/Media.jsx'
 import Stepper from './components/Stepper.jsx'
 import Icon from './components/Icon.jsx'
@@ -42,15 +43,37 @@ export function confirmSheet(opts) {
   ui().openSheet(close => <ConfirmDialog {...opts} close={close} />, { kind: 'center' })
 }
 
-/* ============================ starter plan ============================ */
-export function loadStarterPlan() {
-  const [push, pull, legs] = starterRoutines()
+/* ============================ starter plans ============================ */
+export function loadStarterPlan(planId = 'calisthenics_foundations') {
+  const spec = STARTER_PLANS.find(p => p.id === planId) || STARTER_PLANS[0]
+  const { routines, week } = spec.build()
   update(st => {
-    st.routines.push(push, pull, legs)
-    st.week[1] = push.id; st.week[3] = pull.id; st.week[5] = legs.id
+    st.routines.push(...routines)
+    Object.entries(week).forEach(([d, rid]) => { st.week[d] = rid })
   })
-  toast(t('Starter plan loaded — Mon Push · Wed Pull · Fri Legs'))
+  toast(t(spec.toast))
 }
+
+function StarterPlanPicker({ close }) {
+  return <>
+    <h3>{t('Choose a starter plan')}</h3>
+    <div className="muted small" style={{ marginBottom: 12 }}>{t('Routines are added to your plan and assigned to your week — you can edit anything afterwards.')}</div>
+    <div className="list">
+      {STARTER_PLANS.map(p => <div key={p.id} className="item" onClick={() => { close(); loadStarterPlan(p.id) }}>
+        <span className="lrow-i" style={p.badge ? { background: 'var(--acc)' } : undefined}><Icon name={p.icon} /></span>
+        <div className="grow">
+          <div className="row" style={{ gap: 6 }}>
+            <span className="tt">{t(p.name)}</span>
+            {p.badge && <span className="tag acc" style={{ fontSize: 10 }}>{t(p.badge)}</span>}
+          </div>
+          <div className="ss">{t(p.subtitle)}</div>
+        </div>
+        <Icon name="chevronRight" className="chev" />
+      </div>)}
+    </div>
+  </>
+}
+export const starterPlanSheet = () => ui().openSheet(close => <StarterPlanPicker close={close} />)
 
 /* ============================ weight picker (shared: body weight + goal) ============================ */
 // Fixed range, not a moving window — a window that resizes itself mid-drag (the previous
@@ -284,6 +307,7 @@ function ExerciseDetail({ ex, close }) {
   const st = useStore(s => s.S)
   const last = lastEntryFor(st, ex.id)
   const best = bestWeightFor(st, ex.id)
+  const ladders = laddersForExercise(ex.id)
   return <>
     <h3 className="capitalize">{ex.n}</h3>
     <Media ex={ex} />
@@ -294,8 +318,21 @@ function ExerciseDetail({ ex, close }) {
       {(ex.sm || []).slice(0, 3).map((s, i) => <span key={i} className="tag">{t(s)}</span>)}
     </div>
     {ex.desc && <div className="exnote">{ex.desc}</div>}
+    {ladders.length > 0 && ladders.map(lad => (
+      <div key={lad.tree.id} className="card" style={{ padding: '10px 12px', marginBottom: 10 }}>
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <span className="small" style={{ fontWeight: 600 }}>{t(lad.tree.name)} · {t('Step {0} of {1}', lad.index + 1, lad.tree.rungs.length)}</span>
+          <button className="small accent" style={{ background: 'none', border: 0, cursor: 'pointer', fontWeight: 500 }} onClick={() => { close(); nav('/skills') }}>{t('Skill tree →')}</button>
+        </div>
+        <div className="small dim" style={{ marginBottom: 4 }}>{t('Mastery: {0}', masteryLabel(lad.rung))} · {lad.rung.cue}</div>
+        <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+          {lad.prev && EXIDX[lad.prev.id] && <Button size="sm" icon="chevronLeft" onClick={() => { close(); exerciseDetailSheet(EXIDX[lad.prev.id]) }}>{EXIDX[lad.prev.id].n}</Button>}
+          {lad.next && EXIDX[lad.next.id] && <Button size="sm" variant="tinted" trailingIcon="chevronRight" onClick={() => { close(); exerciseDetailSheet(EXIDX[lad.next.id]) }}>{EXIDX[lad.next.id].n}</Button>}
+        </div>
+      </div>
+    ))}
     {best > 0 && <div className="small row" style={{ marginBottom: 6, gap: 5 }}><Icon name="trophy" style={{ fontSize: 14, color: 'var(--yellow)' }} />{t('Best:')} <b className="accent">{fmtNum(best)} {st.unit}</b>{last ? ` · ${t('last')} ${fmtDate(last.d)}: ${last.sets.map(s => setLabel(ex.id, s, last.target)).join(', ')}` : ''}</div>}
-    <Button variant="primary" icon="plus" style={{ margin: '10px 0 4px' }} onClick={() => addToRoutineSheet(ex)}>{t('Add to my plan')}</Button>
+    <Button variant="primary" icon="plus" style={{ margin: '10px 0 4px' }} onClick={() => addToRoutineSheet(ex, ladders[0] ? starterConfigForRung(ladders[0].rung) : null)}>{t('Add to my plan')}</Button>
     {ex.custom && <div className="row" style={{ gap: 8, marginTop: 8 }}>
       <Button icon="pencil" style={{ flex: 1 }} onClick={() => { close(); customExSheet(ex) }}>{t('Edit')}</Button>
       <Button variant="danger" icon="trash" style={{ flex: 1 }} onClick={() => deleteCustomEx(ex, close)}>{t('Delete')}</Button>
@@ -307,12 +344,12 @@ function ExerciseDetail({ ex, close }) {
 export const exerciseDetailSheet = ex => ui().openSheet(close => <ExerciseDetail ex={ex} close={close} />)
 
 /* ============================ add to routine ============================ */
-function AddToRoutine({ ex, close }) {
+function AddToRoutine({ ex, initialCfg, close }) {
   const st = useStore(s => s.S)
   const pick = rid => {
     close()
     const isNew = rid === '_new'
-    exConfigSheet(ex, null, cfg => {
+    exConfigSheet(ex, initialCfg || null, cfg => {
       update(s => {
         let r = isNew ? { id: uid(), name: t('New routine'), emoji: DEFAULT_GLYPH, ex: [] } : s.routines.find(x => x.id === rid)
         if (isNew) s.routines.push(r)
@@ -325,7 +362,7 @@ function AddToRoutine({ ex, close }) {
   }
   return <>
     <h3 className="capitalize">{t('Add “{0}”', ex.n)}</h3>
-    <div className="muted small" style={{ marginBottom: 12 }}>{t('Pick a routine — sets, reps & weight come next.')}</div>
+    <div className="muted small" style={{ marginBottom: 12 }}>{t('Pick a routine — sets, reps & targets come next.')}</div>
     <div className="list">
       {st.routines.map(r => <div key={r.id} className="item" onClick={() => pick(r.id)}>
         <span className="lrow-i"><Icon name={glyphOf(r.emoji)} /></span>
@@ -337,7 +374,7 @@ function AddToRoutine({ ex, close }) {
     </div>
   </>
 }
-export const addToRoutineSheet = ex => ui().openSheet(close => <AddToRoutine ex={ex} close={close} />)
+export const addToRoutineSheet = (ex, initialCfg = null) => ui().openSheet(close => <AddToRoutine ex={ex} initialCfg={initialCfg} close={close} />)
 
 /* ============================ custom exercises (issue #11) ============================ */
 // Name + body part is all it takes — the exercise then behaves like any built-in one
@@ -412,25 +449,31 @@ function ExercisePicker({ onPick, close }) {
   const st = useStore(s => s.S)
   const usage = usageMap(st)
   const [q, setQ] = useState('')
+  const [calOnly, setCalOnly] = useState(true)
   const [bp, setBp] = useState('')          // '' = all, '★' = chosen, else a body part
   const [eq, setEq] = useState('')          // '' = any equipment
   const [shown, setShown] = useState(50)
   const ql = q.toLowerCase().trim()
   const all = allExercises(st)
-  let base = all.filter(e =>
+  const pool = all.filter(e => !calOnly || bp === '★' || isCalisthenics(e))
+  let base = pool.filter(e =>
     (bp === '★' ? usage[e.id] : (!bp || e.bp === bp)) &&
-    (!ql || e.n.toLowerCase().includes(ql) || e.tg.includes(ql) || e.eq.includes(ql) || (e.desc || '').toLowerCase().includes(ql)))
+    (!ql || e.n.toLowerCase().includes(ql) || (e.tg || '').includes(ql) || (e.eq || '').includes(ql) || (e.gear || []).some(g => g.includes(ql)) || (e.desc || '').toLowerCase().includes(ql)))
   if (bp === '★') base = [...base].sort((a, b) => (usage[b.id] - usage[a.id]) || (a.n < b.n ? -1 : 1))
-  const eqOpts = equipmentOf(base)
+  const eqOpts = equipmentOf(base, { calisthenicsOnly: calOnly && bp !== '★' })
   // Drop the equipment filter if the search narrowed it away, so you never hit a dead end.
   const eqOn = eqOpts.includes(eq) ? eq : ''
-  const f = eqOn ? base.filter(e => e.eq === eqOn) : base
+  const f = eqOn ? base.filter(e => matchesEquipment(e, eqOn)) : base
   const chosenCount = Object.keys(usage).length
   return <>
     <h3>{t('Add exercise')}</h3>
     <div className="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
-      <input className="input" placeholder={t('Search {0} exercises…', all.length)} value={q} onChange={e => { setQ(e.target.value); setShown(50) }} /></div>
-    <div className="chips" style={{ margin: eqOpts.length > 1 ? '10px 0 6px' : '10px 0' }}>
+      <input className="input" placeholder={t('Search {0} exercises…', pool.length)} value={q} onChange={e => { setQ(e.target.value); setShown(50) }} /></div>
+    <div className="chips" style={{ margin: '10px 0 6px' }}>
+      <button className={'chip nocap' + (calOnly ? ' on' : '')} onClick={() => { setCalOnly(true); setEq(''); setShown(50) }}>{t('Calisthenics')}</button>
+      <button className={'chip nocap' + (!calOnly ? ' on' : '')} onClick={() => { setCalOnly(false); setEq(''); setShown(50) }}>{t('All equipment')}</button>
+    </div>
+    <div className="chips" style={{ margin: eqOpts.length > 1 ? '0 0 6px' : '0 0 10px' }}>
       {chosenCount > 0 && <button className={'chip' + (bp === '★' ? ' on' : '')} onClick={() => { setBp('★'); setEq(''); setShown(50) }}><Icon name="starFill" style={{ fontSize: 12, display: 'inline-block', marginRight: 4, verticalAlign: '-1px' }} />{t('Chosen')} ({chosenCount})</button>}
       <button className={'chip nocap' + (!bp ? ' on' : '')} onClick={() => { setBp(''); setEq(''); setShown(50) }}>{t('All')}</button>
       {BODYPARTS.map(b => <button key={b} className={'chip' + (bp === b ? ' on' : '')} onClick={() => { setBp(b); setEq(''); setShown(50) }}>{t(b)}</button>)}
@@ -499,6 +542,7 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
     const prog = {}
     if (c.prog) prog.prog = c.prog
     if (c.inc > 0) prog.inc = c.inc
+    if (c.skill) prog.skill = true
     if (cardio) onSave({ sets, min: Math.max(1, Math.round(c.min) || 20), speed: Math.max(0, c.speed || 8) })
     else if (mode === 'time') onSave({ sets, mode: 'time', sec: Math.max(1, Math.round(c.sec) || 45), weight: Math.max(0, c.weight || 0), ...prog })
     else {
@@ -535,8 +579,15 @@ function ExConfig({ ex, existing, onSave, onDelete, close, routine }) {
         <Stepper label={t('Weight ({0})', st.unit)} value={c.weight} step={2.5} onChange={v => setC(x => ({ ...x, weight: v }))} />
       </>}
     </div>
-    {mode === 'time' && <div className="small dim" style={{ marginBottom: 18 }}>
+    {mode === 'time' && <div className="small dim" style={{ marginBottom: 14 }}>
       {t('A timer runs while you hold the set. Leave the weight at 0 for bodyweight holds.')}
+    </div>}
+    {!cardio && <div className="row between" style={{ padding: '10px 2px', borderTop: '1px solid var(--sep)', borderBottom: '1px solid var(--sep)', marginBottom: 14, gap: 12 }}>
+      <div>
+        <div className="tt" style={{ fontSize: 15 }}>{t('Skill work mode')}</div>
+        <div className="small dim">{t('Practice fresh for quality (longer rest, form notes, no auto-grinding).')}</div>
+      </div>
+      <Switch checked={!!c.skill} onChange={v => setC(x => ({ ...x, skill: v || undefined }))} />
     </div>}
     <ProgressionFields ex={ex} mode={mode} c={c} setC={setC} routine={routine} unit={st.unit} />
     <Button variant="primary" onClick={save}>{existing ? t('Save') : t('Add to routine')}</Button>
@@ -704,7 +755,8 @@ function WorkoutDetail({ w, close }) {
       return <div key={i} className="row" style={{ marginBottom: 12, alignItems: 'flex-start' }}>
         {ex && <Thumb ex={ex} />}
         <div className="grow"><div className="tt capitalize" style={{ fontWeight: 600 }}>{ex ? ex.n : (e.n || e.id)} {w.prs && w.prs.includes(e.id) && <span className="pr"><Icon name="trophy" />PR</span>}</div>
-          <div className="ss">{e.sets.filter(s => s.done).map(s => setLabel(e.id, s, e.target)).join('  ·  ') || t('no sets')}</div></div>
+          <div className="ss">{e.sets.filter(s => s.done).map(s => setLabel(e.id, s, e.target)).join('  ·  ') || t('no sets')}</div>
+          {e.note && <div className="small muted" style={{ marginTop: 3 }}>“{e.note}”</div>}</div>
       </div>
     })}
     <Button variant="danger" onClick={() => confirmSheet({ title: t('Delete workout?'), message: t('This removes it from your history for good.'), confirmText: t('Delete'), danger: true, onConfirm: () => { update(s => { s.workouts = s.workouts.filter(x => x.id !== w.id) }); close(); toast(t('Workout deleted')) } })}>{t('Delete workout')}</Button>
@@ -880,9 +932,16 @@ function SessionRating({ w }) {
   </div>
 }
 
-function FinishSummary({ w, prs, e1prs = [], close }) {
+function FinishSummary({ w, prs, e1prs = [], levelUps = [], close }) {
   const st = useStore(s => s.S)
+  const [upgraded, setUpgraded] = useState({})
   const coachOn = !!useStore(s => s.config)?.coach?.enabled && !!st.coach?.consent?.agreedAt
+  const upgrade = a => {
+    const key = a.tree.id + ':' + a.next.id
+    update(s => { swapRungInRoutines(s, a.current.id, a.next) })
+    setUpgraded(u => ({ ...u, [key]: true }))
+    toast(t('Levelled up to {0}!', EXIDX[a.next.id]?.n || a.next.id))
+  }
   return <div style={{ textAlign: 'center', padding: '8px 0' }}>
     <div style={{ fontSize: 44, display: 'flex', justifyContent: 'center', color: 'var(--acc)' }}><Icon name="trophy" /></div>
     <h3 style={{ margin: '8px 0' }}>{t('Workout complete!')}</h3>
@@ -895,6 +954,25 @@ function FinishSummary({ w, prs, e1prs = [], close }) {
     {(prs.length > 0 || e1prs.length > 0) && <div style={{ textAlign: 'left', marginBottom: 12 }}>
       {prs.map(id => <div key={id} className="small accent capitalize row" style={{ gap: 5 }}><Icon name="trophy" style={{ fontSize: 13 }} />{t('New PR:')} {(EXIDX[id] || {}).n || id}</div>)}
       {e1prs.map(p => <div key={p.id} className="small accent capitalize row" style={{ gap: 5 }}><Icon name="chartLine" style={{ fontSize: 13 }} />{t('Best estimated 1RM:')} {(EXIDX[p.id] || {}).n || p.id} · {fmtNum(p.est)} {st.unit}</div>)}
+    </div>}
+    {levelUps.length > 0 && <div style={{ textAlign: 'left', marginBottom: 12 }}>
+      <h4 className="sec">{t('Skill milestones unlocked')}</h4>
+      {levelUps.map(a => {
+        const key = a.tree.id + ':' + a.next.id
+        const nextEx = EXIDX[a.next.id]
+        const done = !!upgraded[key]
+        return <div key={key} className="row between" style={{ padding: '8px 10px', borderRadius: 10, background: 'color-mix(in srgb,var(--acc) 12%,transparent)', marginBottom: 6, gap: 8 }}>
+          <div className="small">
+            <div><b className="accent">{t(a.tree.name)}</b> · {t('ready for next step')}</div>
+            <div className="capitalize muted">{nextEx?.n || a.next.id}</div>
+          </div>
+          {a.routineIds.length > 0 && (
+            <Button size="sm" variant={done ? 'ghost' : 'primary'} disabled={done} icon={done ? 'check' : 'arrowUp'} onClick={() => upgrade(a)}>
+              {done ? t('Upgraded') : t('Level up')}
+            </Button>
+          )}
+        </div>
+      })}
     </div>}
     <h4 className="sec" style={{ textAlign: 'left' }}>{t('What you just trained')}</h4>
     <BodyMap load={loadOfWorkouts([w])} body={st.body} />
@@ -931,10 +1009,11 @@ function doFinishWorkout() {
     // `target` (what the session prescribed) is kept alongside the sets: without it a
     // finished workout cannot say whether it hit its reps, and a timed session reads back
     // as "0 reps". It is what the progression engine works from.
-    entries: A.entries.map(e => ({ id: e.id, sets: e.sets, topW: e.topW || null, target: e.target || null })).filter(e => e.sets.some(s => s.done)),
+    entries: A.entries.map(e => ({ id: e.id, sets: e.sets, topW: e.topW || null, target: e.target || null, ...(e.note && e.note.trim() ? { note: e.note.trim() } : {}) })).filter(e => e.sets.some(s => s.done)),
     prs
   }
   w.vol = workoutVolume(w)
+  const levelUps = masteryAlertsForWorkout(st, w)
   update(s => {
     w.entries.forEach(e => {
       const mx = Math.max(0, ...e.sets.filter(x => x.done).map(x => x.w || 0), e.topW || 0)
@@ -945,5 +1024,5 @@ function doFinishWorkout() {
   })
   useUI.getState().stopRest()
   beep(snd(), 880, 0.15); beep(snd(), 1100, 0.15, 0.18); beep(snd(), 1320, 0.3, 0.36)
-  ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs} close={close} />, { kind: 'center', locked: true })
+  ui().openSheet(close => <FinishSummary w={w} prs={prs} e1prs={e1prs} levelUps={levelUps} close={close} />, { kind: 'center', locked: true })
 }

@@ -6,7 +6,9 @@ Read `window` (what they actually did), `aggregates` (stalls, adherence, coverag
 
 Change something when the data says so:
 
-- An exercise with `stalls ≥ 2`, or top sets consistently at RIR ≤ 0.5 / RPE ≥ 9.5 — the prescription is too ambitious, or the exercise has stopped fitting. Swap it, or cut a set.
+- An exercise with `stalls ≥ 2`, or top sets consistently at RIR ≤ 0.5 / RPE ≥ 9.5, or timed holds repeatedly marked `"shaky"` / `"broken"` — the prescription or leverage progression is too ambitious. Regress via `swap-exercise`, cut a set, or trim hold duration.
+- A bodyweight movement cleanly hitting high reps (e.g. ≥12–15 reps across all sets at RPE ≤ 8) or a clean isometric hold reaching 20–30s with `"q": "clean"` — consider `swap-exercise` to the next progression in the skill ladder (or adding load if they train weighted calisthenics).
+- Any `note` mentioning wrist, elbow, or shoulder tendon discomfort — scale back straight-arm/high-stress variations conservatively and add an explanatory note.
 - Sessions consistently rescheduled off a weekday, or a planned day never trained — move it in `week` rather than letting the plan lie.
 - Sessions running well over `coachProfile.sessionMin` — cut volume or superset.
 - A body part with no work in the window while others get plenty — add something, or rebalance.

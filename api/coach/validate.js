@@ -110,6 +110,7 @@ export function validatePlan(data, ctx = {}) {
       if (isNum(e.inc) && e.inc > 0) clean.inc = e.inc;
       if (isInt(e.repsMin, 1, 100)) clean.repsMin = e.repsMin;
       if (isStr(e.sg)) clean.sg = clampStr(e.sg, 20);
+      if (e.skill === true) clean.skill = true;
       if (isStr(e.why)) clean.why = clampStr(e.why, 400);
       ex.push(clean);
     });
@@ -229,6 +230,7 @@ export function validateReview(data, plan) {
           ...(isInt(a.sec, 5, 3600) ? { sec: a.sec } : {}),
           ...(isNum(a.weight) && a.weight > 0 ? { weight: a.weight } : {}),
           ...(POLICIES.includes(a.prog) ? { prog: a.prog } : {}),
+          ...(a.skill === true ? { skill: true } : {}),
           ...(isInt(a.position, 0, MAX_EX_PER_ROUTINE) ? { position: a.position } : {})
         };
         break;
@@ -294,7 +296,8 @@ export function validateReview(data, plan) {
             sets: isInt(e.sets, 1, 10) ? e.sets : 3,
             mode: MODES.includes(e.mode) ? e.mode : 'reps',
             ...(isInt(e.reps, 1, 100) ? { reps: e.reps } : {}),
-            ...(isInt(e.sec, 5, 3600) ? { sec: e.sec } : {})
+            ...(isInt(e.sec, 5, 3600) ? { sec: e.sec } : {}),
+            ...(e.skill === true ? { skill: true } : {})
           }))
         };
         break;

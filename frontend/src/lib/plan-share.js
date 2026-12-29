@@ -39,6 +39,7 @@ function cleanEx(e) {
   if (e.inc > 0) o.inc = e.inc
   if (e.repsMin != null) o.repsMin = e.repsMin
   if (e.sg) o.sg = e.sg
+  if (e.skill) o.skill = true
   return o
 }
 

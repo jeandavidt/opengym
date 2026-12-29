@@ -245,7 +245,8 @@ describe('logging effort across a session', () => {
     // cardio and timed sets have no third stepper, and their labels ignore the field even
     // if an import or an old file put one there
     expect(setLabel(CARDIO, { min: 20, speed: 9, rpe: 8 })).toBe('20 min @ 9 km/h')
-    expect(setLabel(LIFT, { sec: 45, rir: 2 }, { id: LIFT, mode: 'time' })).toBe('0:45')
+    expect(setLabel(LIFT, { sec: 45, rir: 2 }, { id: LIFT, mode: 'time' })).toBe('0:45 (RIR 2)')
+    expect(setLabel(LIFT, { sec: 45, rpe: 8.5, q: 'clean' }, { id: LIFT, mode: 'time' })).toBe('0:45 (RPE 8.5) [clean]')
   })
 })
 

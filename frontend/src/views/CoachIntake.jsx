@@ -4,7 +4,8 @@ import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { t } from '../lib/i18n.js'
 import { DAYN } from '../lib/format.js'
-import { EXDB } from '../lib/exercises.js'
+import { EXDB, CALISTHENICS_GEAR } from '../lib/exercises.js'
+import { SKILL_TREES } from '../lib/skills.js'
 import { emptyCoach, coachAvailable } from '../lib/coach.js'
 import { requestPlan } from '../lib/coach-api.js'
 import { DEMO } from '../lib/demo.js'
@@ -17,6 +18,8 @@ import { Button, TextArea, Segmented } from '../components/ui.jsx'
    plan without gating it, and someone who wants to just get training should be able to. */
 
 const GOALS = [
+  ['calisthenics_skills', 'Unlock calisthenics skills'],
+  ['streetlifting', 'Weighted calisthenics & strength'],
   ['strength', 'Get stronger'],
   ['muscle', 'Build muscle'],
   ['general', 'General fitness'],
@@ -24,18 +27,25 @@ const GOALS = [
   ['endurance', 'Endurance']
 ]
 const EXPERIENCE = [
-  ['new', 'New to lifting'],
+  ['new', 'New to training'],
   ['returning', 'Coming back after a break'],
   ['regular', 'Training regularly']
 ]
 const SESSION_MIN = [30, 45, 60, 75, 90]
 
-// Equipment options come from the library's own taxonomy, most common first, so every choice
-// on screen has exercises behind it.
+const EQUIPMENT_PRESETS = [
+  { label: 'Floor only', eq: ['body weight', 'wall'] },
+  { label: 'Bar + rings', eq: ['body weight', 'pull-up bar', 'gymnastic rings', 'band', 'wall'] },
+  { label: 'Park / street', eq: ['body weight', 'pull-up bar', 'dip bars', 'wall'] },
+  { label: 'Full calisthenics', eq: ['body weight', 'pull-up bar', 'dip bars', 'gymnastic rings', 'parallettes', 'band', 'weight vest', 'weighted', 'wall'] }
+]
+
+// Equipment options put calisthenics gear first, followed by common gym equipment from the library.
 const EQUIPMENT = (() => {
   const count = {}
   EXDB.forEach(e => { if (e.eq) count[e.eq] = (count[e.eq] || 0) + 1 })
-  return Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 14)
+  const rest = Object.keys(count).filter(k => !CALISTHENICS_GEAR.includes(k)).sort((a, b) => count[b] - count[a]).slice(0, 8)
+  return [...CALISTHENICS_GEAR, ...rest]
 })()
 
 const STEPS = ['goal', 'days', 'length', 'equipment', 'limits', 'extras']
@@ -52,7 +62,7 @@ export default function CoachIntake() {
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
   const [p, setP] = useState(() => ({
-    goal: null, experience: null, daysPerWeek: 3, preferredDays: [1, 3, 5],
+    goal: null, experience: null, targetSkills: [], daysPerWeek: 3, preferredDays: [1, 3, 5],
     sessionMin: 45, equipment: [], limitations: '', likes: '', dislikes: '', notes: '',
     ...(S.coach?.profile || {})
   }))
@@ -83,6 +93,9 @@ export default function CoachIntake() {
   const toggleEq = e => set({
     equipment: p.equipment.includes(e) ? p.equipment.filter(x => x !== e) : [...p.equipment, e]
   })
+  const toggleSkill = id => set({
+    targetSkills: (p.targetSkills || []).includes(id) ? p.targetSkills.filter(x => x !== id) : [...(p.targetSkills || []), id]
+  })
 
   return <div className="narrow">
     <div className="hdr">
@@ -110,6 +123,14 @@ export default function CoachIntake() {
             {p.goal === v && <Icon name="check" className="lrow-k" />}
           </button>)}
         </div>
+        {(p.goal === 'calisthenics_skills' || p.goal === 'streetlifting') && <>
+          <h2>{t('Target skills (optional)')}</h2>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 7, marginBottom: 8 }}>
+            {SKILL_TREES.map(tr => <button key={tr.id}
+              className={'chip nocap' + ((p.targetSkills || []).includes(tr.id) ? ' on' : '')}
+              onClick={() => toggleSkill(tr.id)}>{t(tr.name)}</button>)}
+          </div>
+        </>}
         <h2>{t('Where are you starting from?')}</h2>
         <div className="sect-b">
           {EXPERIENCE.map(([v, label]) => <button key={v} className="lrow tap" onClick={() => set({ experience: v })}>
@@ -142,7 +163,14 @@ export default function CoachIntake() {
 
       {key === 'equipment' && <>
         <h2 style={{ marginTop: 0 }}>{t('What can you train with?')}</h2>
-        <div className="muted small" style={{ marginBottom: 10 }}>{t('Pick everything you have access to. Leave it empty and the Coach will use the whole library.')}</div>
+        <div className="muted small" style={{ marginBottom: 10 }}>{t('Pick a calisthenics preset or tap individual gear. Leave empty to use the whole library.')}</div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 7, marginBottom: 12 }}>
+          {EQUIPMENT_PRESETS.map(pre => {
+            const active = pre.eq.length === p.equipment.length && pre.eq.every(x => p.equipment.includes(x))
+            return <button key={pre.label} className={'chip nocap' + (active ? ' on' : '')}
+              onClick={() => set({ equipment: [...pre.eq] })}>{t(pre.label)}</button>
+          })}
+        </div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 7 }}>
           {EQUIPMENT.map(e => <button key={e} className={'chip' + (p.equipment.includes(e) ? ' on' : '')}
             onClick={() => toggleEq(e)} style={{ textTransform: 'capitalize' }}>{e}</button>)}
@@ -152,10 +180,10 @@ export default function CoachIntake() {
       {key === 'limits' && <>
         <h2 style={{ marginTop: 0 }}>{t('Anything to work around?')}</h2>
         <div className="muted small" style={{ marginBottom: 10 }}>
-          {t('Injuries, joints that complain, movements you cannot do, or practical limits like training at 6am in a flat.')}
+          {t('Injuries, joints or tendons that complain (wrists, elbows, shoulders), movements you cannot do, or space limits.')}
         </div>
         <TextArea rows={4} maxLength={600} value={p.limitations} onChange={e => set({ limitations: e.target.value })}
-          placeholder={t('e.g. “dodgy left shoulder — no barbell overhead press”')} />
+          placeholder={t('e.g. “sensitive wrists on floor handstands — use parallettes; mild elbow tendonitis on high-rep pull-ups”')} />
         <div className="dim small" style={{ marginTop: 8, lineHeight: 1.5, color: 'var(--yellow)' }}>
           {t('If something actually hurts, see a professional — the Coach will program conservatively but it cannot diagnose anything.')}
         </div>
@@ -164,11 +192,11 @@ export default function CoachIntake() {
       {key === 'extras' && <>
         <h2 style={{ marginTop: 0 }}>{t('Anything else?')}</h2>
         <div className="muted small" style={{ marginBottom: 6 }}>{t('Exercises you love')}</div>
-        <TextArea rows={2} maxLength={300} value={p.likes} onChange={e => set({ likes: e.target.value })} placeholder={t('e.g. “deadlifts, anything with a kettlebell”')} />
+        <TextArea rows={2} maxLength={300} value={p.likes} onChange={e => set({ likes: e.target.value })} placeholder={t('e.g. “ring dips, L-sit, weighted pull-ups, handstand practice”')} />
         <div className="muted small" style={{ margin: '12px 0 6px' }}>{t('Exercises you would rather not')}</div>
-        <TextArea rows={2} maxLength={300} value={p.dislikes} onChange={e => set({ dislikes: e.target.value })} placeholder={t('e.g. “I hate lunges”')} />
+        <TextArea rows={2} maxLength={300} value={p.dislikes} onChange={e => set({ dislikes: e.target.value })} placeholder={t('e.g. “burpees, kipping”')} />
         <div className="muted small" style={{ margin: '12px 0 6px' }}>{t('Anything you want the Coach to know')}</div>
-        <TextArea rows={3} maxLength={600} value={p.notes} onChange={e => set({ notes: e.target.value })} placeholder={t('e.g. “I want visible arms progress by spring”')} />
+        <TextArea rows={3} maxLength={600} value={p.notes} onChange={e => set({ notes: e.target.value })} placeholder={t('e.g. “Want my first strict muscle-up and a clean 30s freestanding handstand”')} />
       </>}
     </div>
 

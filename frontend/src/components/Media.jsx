@@ -34,6 +34,9 @@ export default function Media({ ex, id, compact, minimizable }) {
 }
 
 export function Thumb({ ex }) {
-  if (!ex.img) return <div className="thumb thumb-x"><Icon name="dumbbell" /></div>
+  if (!ex.img) {
+    const icon = ex.cal ? (ex.defaultMode === 'time' ? 'stretch' : 'pullup') : 'dumbbell'
+    return <div className="thumb thumb-x"><Icon name={icon} /></div>
+  }
   return <img className="thumb" loading="lazy" decoding="async" src={imgSrc(ex)} alt="" />
 }

@@ -20,11 +20,36 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'frontend', 'src', 'lib', 'exercises-data.js');
+const calSrc = join(root, 'frontend', 'src', 'lib', 'calisthenics-data.js');
 const out = join(root, 'api', 'coach', 'library.json');
 
-const { EXDB } = await import(pathToFileURL(src).href);
-const index = EXDB.map(e => ({ id: e.id, n: e.n, bp: e.bp, tg: e.tg, eq: e.eq }));
-const json = JSON.stringify({ generated_from: 'frontend/src/lib/exercises-data.js', count: index.length, exercises: index }) + '\n';
+const { EXDB: BASE_EXDB } = await import(pathToFileURL(src).href);
+const { CALISTHENICS_EX } = await import(pathToFileURL(calSrc).href);
+const EXDB = [...BASE_EXDB, ...CALISTHENICS_EX];
+const inferGear = e => {
+  if (Array.isArray(e.gear) && e.gear.length) return e.gear;
+  const g = new Set();
+  if (e.eq) g.add(e.eq);
+  const n = (e.n || '').toLowerCase();
+  if (['body weight', 'weighted', 'assisted', 'band'].includes(e.eq)) {
+    if (/pull-?up|chin-?up|muscle-?up|hanging|front lever|back lever|skin the cat/.test(n)) g.add('pull-up bar');
+    if (/ring\b|rings\b|straps|suspended/.test(n)) g.add('gymnastic rings');
+    if (/\bdip\b|\bdips\b|parallel bar/.test(n) && !/bench|floor|ring/.test(n)) g.add('dip bars');
+    if (/l-sit|v-sit|planche/.test(n)) g.add('parallettes');
+    if (/\bwall\b|handstand/.test(n)) g.add('wall');
+    if (e.eq === 'weighted') g.add('weight vest');
+  }
+  return [...g];
+};
+const index = EXDB.map(e => {
+  const row = { id: e.id, n: e.n, bp: e.bp, tg: e.tg, eq: e.eq };
+  const gear = inferGear(e);
+  if (gear.length > 1 || (gear.length === 1 && gear[0] !== e.eq)) row.gear = gear;
+  if (e.cal) row.cal = true;
+  if (e.defaultMode === 'time') row.mode = 'time';
+  return row;
+});
+const json = JSON.stringify({ generated_from: 'frontend/src/lib/exercises-data.js + calisthenics-data.js', count: index.length, exercises: index }) + '\n';
 
 if (process.argv.includes('--check')) {
   let current = null;

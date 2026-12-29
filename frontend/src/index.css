@@ -576,8 +576,41 @@ h4.sec{
 .setrow.eff3 .stp button{width:23px}
 .setrow.eff3 .stp.eff button{width:20px}
 .setrow.eff3 .stp .num{font-size:14px}
+.setrow.timed-eff3,.sethead.timed-eff3{gap:4px}
+.setrow.timed-eff3 .stp button{width:19px}
+.setrow.timed-eff3 .stp .num{font-size:13px}
 .setrow.done .n{background:var(--acc);color:var(--on-acc)}
 .setrow.done{opacity:.45}
+
+/* hold-quality tag pills under timed sets + form note */
+.qual-row{display:flex;align-items:center;gap:6px;padding:0 0 7px 32px;flex-wrap:wrap}
+.qual-pill{
+  font-size:11px;padding:3px 9px;border-radius:99px;border:1px solid var(--sep);
+  background:transparent;color:var(--label-3);cursor:pointer;line-height:1.2;
+  transition:background var(--fast),color var(--fast),border-color var(--fast);
+}
+.qual-pill.on.clean{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc);border-color:var(--acc)}
+.qual-pill.on.shaky{background:color-mix(in srgb,var(--yellow) 18%,transparent);color:var(--yellow);border-color:var(--yellow)}
+.qual-pill.on.broken{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red);border-color:var(--red)}
+.ex-form-note{font-size:13px;padding:8px 10px}
+
+/* calisthenics skill trees */
+.skill-bar{height:5px;border-radius:99px;background:var(--surface-3);overflow:hidden}
+.skill-bar i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .25s ease}
+.skill-ladder{display:flex;flex-direction:column;gap:10px}
+.skill-rung{
+  display:flex;align-items:flex-start;gap:10px;padding:10px 10px;border-radius:12px;
+  background:var(--surface-2);border:1px solid transparent;
+}
+.skill-rung.current{border-color:var(--acc)}
+.skill-rung.mastered{opacity:.88}
+.skill-dot{
+  width:24px;height:24px;border-radius:50%;flex:none;margin-top:1px;
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;
+  background:var(--surface-3);color:var(--label-2);
+}
+.skill-rung.mastered .skill-dot{background:var(--acc);color:var(--on-acc)}
+.skill-rung.current .skill-dot{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc)}
 /* why the next target is what it is (issue #17) */
 .progline{
   display:flex;align-items:flex-start;gap:7px;margin:6px 0 2px;
